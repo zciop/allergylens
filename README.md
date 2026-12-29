@@ -1,12 +1,26 @@
-# AllergyLens — Scan the menu, ask the right question
+# AskSauce — the one question that decides *(repository previously named AllergyLens)*
 
 **AWS Amplify Your Ideas Hackathon 2027** · Category: **Daily life enhancement** (default; `Social good` and `Commercial potential` are the alternates — see [Choosing a category](#choosing-a-category))
 **License:** [MIT](./LICENSE) (OSI-approved — shown at the top of this repository, as the rules require)
 **Live URL:** _to be added after the first `aws amplifygen3 deploy`_ · **Demo video:** _to be added_ · **Article:** [`article-draft-en.md`](./article-draft-en.md)
 
-> **What AllergyLens is not.** It does not decide whether a food is safe. A photo can never prove what is in a
-> restaurant kitchen. AllergyLens narrows the problem to a short list of *risk candidates with reasons*, then hands the
-> guest **the exact question to ask staff** — and two alternatives to order instead. Every screen says so in one line.
+> **What AskSauce is not.** It does not decide whether a food is safe. A photo can never prove what is in a
+> restaurant kitchen. AskSauce shows the **hidden allergen chain** behind a Korean dish name from its open 60-dish
+> ledger (`src/data/asksauce-korean-hidden-allergens-60-v2.json`, data v2, 2026-12-29) and hands the guest **the one
+> question whose answer changes the conclusion** — then records the staff answer for that visit only.
+>
+> **v3 upgrade (this branch).** T-1: the 60-dish ledger v2 is wired into the app (25 allergen codes: current 19 +
+> 2 extra + 4 added for 2028; `shellfish` is now labelled `조개류`, crab is `게`). T-2: the Staff Question Card takes
+> 3 answers (네/아니요/모름) with a deterministic **contradiction badge** and a narrower next question (max 2).
+> All misleading "safe" wording (`Safe places`, `안전한 곳`, `verdict: 'safe'`) is removed → `확인 필요` /
+> `staff-confirmed` / `Checked with staff`.
+>
+> **v3.1 — real AWS wiring in code (this branch).** ① **Bedrock Guardrails adapter** (`server/guardrails.mjs`, fail-closed:
+> `ApplyGuardrail` on the model output when `BEDROCK_GUARDRAIL_ID` is set, otherwise `status: 'unconfirmed'` + a reason
+> code; blocked output is never served — the ledger result replaces it). ② **Amazon Polly `Seoyeon` Korean TTS**
+> (`POST /api/tts`, `SynthesizeSpeech` ko-KR mp3 → Web Speech API → text card fallback). ③ **Kitchen Answer Card**
+> (`KitchenAnswerCard.jsx` + `src/lib/answerCard.js`): the 3-button staff answer becomes one shareable card that is
+> always `unconfirmed`, never reusable, red + locked when the answer contradicts the recipe.
 
 ---
 
@@ -15,26 +29,40 @@
 A person with a food allergy sits down at a Korean restaurant. The menu is a wall of stews, pastes and fried things,
 and the server is already on the way.
 
-1. **Profile.** Once: pick your allergens (soy, wheat, shrimp, egg, milk, peanut, walnut, shellfish…) and how severe
-   they are. Stored in your account, private to you by row-level security.
-2. **Scan.** Take a photo of the menu board or a dish. AllergyLens returns **risk candidates** — never one "safe/unsafe"
-   verdict — each with the chain that explains *why*: `된장찌개 → doenjang (soy) + gochujang (wheat)`. Three
-   **real Korean menu scenarios** (한정식·된장찌개 / 분식·김밥 / 해산물·칼국수) can be opened with one tap to compare the
-   full result — candidates, reason chains, "Not sure" follow-ups, two alternatives and the expected API cost.
-3. **Ask.** Tap a candidate and the screen becomes a **Staff Question Card**: one large question to hold up to the
-   server ("Does this sauce contain sesame oil or soy sauce?"), the allergens to confirm as chips, and three big
-   buttons the staff can point at — **Contains it / Does not / Not sure**. "Not sure" is a normal answer, not an error:
-   the card answers it with a second, more concrete question. A **one-tap read-aloud button** speaks the question
-   through the browser's built-in Web Speech API (`ko-KR` / `en-US`) so staff can hear it in a noisy restaurant;
-   browsers without speech synthesis get a plain fallback line instead of a dead button.
-4. **Choose.** Two **safer alternatives from the same menu**, with the reason each is safer.
-5. **Remember.** Mark a meal as "ate safely here" → it lands in the **safe-places journal**, so next time you already
-   know where to go.
+1. **Profile.** Once: pick your allergens from **all 25 ledger codes** (current 19 labelling items + 2 extra safety
+   codes + 4 added for 2028-01-01: sesame, perilla, almond, cashew) and how severe they are. Stored in your account,
+   private to you by row-level security.
+2. **Scan.** Take a photo of the menu board or a dish. AskSauce returns **「확인 필요 후보」 (needs confirmation)** —
+   never one "safe/unsafe" verdict — each with the hidden chain from the ledger: `된장찌개 → 고추장 → 밀 + 대두`,
+   `AL60-01` source id, per-allergen cross-contact and the record's **one deciding question**. Three
+   **real Korean menu scenarios** (한정식·된장찌개 / 분식·김밥 / 해산물·칼국수) can be opened with one tap.
+3. **Ask.** Tap a candidate and the screen becomes a **Staff Question Card**: ONE large question to hold up to the
+   server, the allergens to confirm as chips, and three big buttons — **네, 들어가요 / 아니요, 없어요 / 잘 모르겠어요**.
+   `네` → do not order this dish. `아니요` → the asked ingredient is out, but other hidden paths may remain; if a
+   *common* recipe source contains the allergen, a **contradiction badge** blocks the answer ("다시 확인해 주세요").
+   `모름` → a narrower next question (max 2), then stop recommending. A **one-tap read-aloud button** speaks the
+   question through the browser's built-in Web Speech API (`ko-KR` / `en-US`).
+4. **Choose.** **같은 메뉴의 다른 선택** — other options on the same menu, with the reason each path was removed.
+5. **Remember.** `직원 확인 기록하기` logs a **staff-confirmed** check for that visit only (never "safe", never reused
+   on a later visit; answers are scoped to this dish + session + day and expire).
 6. **Cost, honestly.** A footnote shows what this scan cost to run — tokens, USD and KRW — and what the same scan
    would cost **at 1,000 scans a month**. It is the same number the article reports.
 
 Designed mobile-first (390 px), with a Korean / English toggle. Every string exists in both languages because the
 question card has to be readable by the person behind the counter.
+
+### The data behind it — AskSauce ledger v2 (2026-12-29)
+
+- File: `src/data/asksauce-korean-hidden-allergens-60-v2.json` (60 dishes, 25 allergen codes, data version 2.0.0).
+- Every dish has: visible / hidden allergens, hidden source ingredients (`common` | `varies`), **exactly one deciding
+  question** (one `?`, unique, ≤ 40 chars, only chain ingredients), `severity_note` naming **every** allergen in the
+  dish (KO + EN), `cross_contamination_by_allergen` for every allergen (dish-level risk = max), `basis_note_en`,
+  per-dish disclaimer, `review_status: unreviewed`.
+- Coverage: **19/19** current labelling items (mackerel added via a kimchi-stew variant; sulfites via dried fruit /
+  dried persimmon) and **4/4** added for 2028-01-01 (cashew on dakgangjeong).
+- Verify: `python3 scripts/verify_asksauce_v2.py src/data/asksauce-korean-hidden-allergens-60-v2.json` → 0 violations.
+- Honest limit: the ledger is a **common-recipe possibility map**, not a legal label and not a restaurant's recipe;
+  accuracy % is not claimed, recipe citations and human review are still 0 (`review_status: unreviewed`).
 
 ---
 
@@ -50,12 +78,16 @@ aws-allergylens/
 ├── migrations/
 │   └── 0001_init.sql          ← Postgres tables + row-level security + grants
 ├── server/
-│   ├── index.mjs              ← Hono app factory (createApp): /api/health, /api/scan
+│   ├── index.mjs              ← Hono app factory (createApp): /api/health · /api/scan · /api/tts
 │   ├── prompt.mjs             ← system prompt, output schema, cost estimator
 │   ├── analyzer.mjs           ← local demo engine (no-key fallback: menu text → candidates)
+│   ├── guardrails.mjs         ← Bedrock Guardrails ApplyGuardrail adapter + wording screen (fail-closed)
+│   ├── voice.mjs              ← Amazon Polly Seoyeon (ko-KR) SynthesizeSpeech adapter + Korean 이/가 question builder
+│   ├── aws.mjs                ← shared region / credential-hint helpers for the AWS adapters
 │   └── serve.mjs              ← local Node server for dev/demo (npm run server, :8787)
 ├── tests/                     ← node:test suites (npm test)
-│   ├── prompt.test.mjs · analyzer.test.mjs · api.test.mjs · migration.test.mjs
+│   ├── prompt.test.mjs · analyzer.test.mjs · api.test.mjs · migration.test.mjs · upgrade.test.mjs
+│   └── asksauce-v2.test.mjs · guardrails.test.mjs · voice.test.mjs · kitchen-card.test.mjs
 ├── src/
 │   ├── App.jsx                ← screens & state machine
 │   ├── styles.css             ← design system (also used by prototype/index.html)
@@ -64,11 +96,15 @@ aws-allergylens/
 │   │   ├── i18n.js            ← ko / en strings
 │   │   ├── mock.js            ← sample scan result (demo mode)
 │   │   ├── tts.js             ← Web Speech API read-aloud state machine (ko-KR / en-US)
+│   │   ├── voiceClient.js     ← Polly /api/tts first → Web Speech → text-card fallback player
+│   │   ├── answerCard.js      ← Kitchen Answer Card model (unconfirmed · never reusable · contradiction lock)
 │   │   ├── cost.js            ← per-scan + 1,000-scans/month cost math & formatting
 │   │   └── presets.js         ← 3 real Korean menu scenarios with full results and expected cost
 │   └── components/
 │       ├── TopBar.jsx           ├── ProfileCard.jsx      ├── ScanPanel.jsx
-│       ├── ResultView.jsx       ├── StaffQuestionCard.jsx ├── SafeJournal.jsx
+│       ├── ResultView.jsx       ├── StaffQuestionCard.jsx ├── CheckedJournal.jsx
+│       └── KitchenAnswerCard.jsx ← the post-answer card (guest + kitchen), copy/share text, red contradiction
+│       └── src/lib/ledger.js · src/lib/decision.js · src/lib/answerStore.js (T-1 ledger, M1 decision engine, expiring staff answers)
 │       └── CostFootnote.jsx
 ├── docs/
 │   └── submission-evidence/   ← screenshot slots for the Amplify skill and Ship Gate items
@@ -105,7 +141,7 @@ flowchart LR
 
   subgraph Amplify["AWS Amplify Gen 3 app (preview / production)"]
     CDN["Global CDN hosting (static dist/)"]
-    API["Node.js server route /api/*<br/>Hono app: /api/health · /api/scan"]
+    API["Node.js server route /api/*<br/>Hono app: /api/health · /api/scan · /api/tts"]
     AUTH["Managed auth (Better Auth)<br/>email + password"]
     DB[("PostgreSQL 17<br/>allergy_profiles · safe_places · scan_events<br/>+ row-level security")]
     DATA["Data API (PostgREST-compatible)"]
@@ -113,13 +149,18 @@ flowchart LR
 
   subgraph AWS["AWS integrations (scoped, no keys in app code)"]
     BR["Amazon Bedrock<br/>Nova 2 Lite (image + text)"]
+    GR["Amazon Bedrock Guardrails<br/>ApplyGuardrail (source OUTPUT)"]
+    PO["Amazon Polly<br/>Seoyeon · ko-KR TTS"]
   end
 
   UI --> SDK
   SDK -- "HTTPS: sign-up / sign-in / session" --> AUTH
   SDK -- "HTTPS: select / insert (RLS applies)" --> DATA --> DB
   SDK -- "POST /api/scan {image, profile, lang}" --> API
+  SDK -- "POST /api/tts {text}" --> API
   API -- "ConverseCommand (image + prompt → JSON)" --> BR
+  API -- "ApplyGuardrail (fail-closed)" --> GR
+  API -- "SynthesizeSpeech → mp3 (fallback: Web Speech)" --> PO
   API -- "records scan_events via user JWT or service client" --> DB
   CDN --- UI
 ```
@@ -148,10 +189,29 @@ flowchart LR
 3. Cloud providers must answer in JSON matching the schema in `server/prompt.mjs` (candidates with reasons, evidence,
    a Korean + English question, a follow-up question for "not sure", two safer alternatives, a one-line note).
 4. Server parses/validates the JSON (one repair retry if it is not JSON), computes `costUsd` from real token counts,
-   returns `{ result, usage, costUsd, modelLabel, mode }` (`mode: 'local' | 'bedrock' | 'openai'`).
-5. The signed-in client inserts a `scan_events` row (tokens, cost, model) through the Data API — RLS scopes it to the
+   returns `{ result, usage, costUsd, modelLabel, mode, guardrail }` (`mode: 'local' | 'bedrock' | 'openai'`).
+5. **Guardrails (fail-closed).** `server/guardrails.mjs` screens every model-proposed string with a deterministic
+   wording screen (no "safe / 안전해요 / allergen-free" verdict) and then calls Bedrock **`ApplyGuardrail`**
+   (`source: 'OUTPUT'`, `BEDROCK_GUARDRAIL_ID` + `BEDROCK_GUARDRAIL_VERSION`, default `DRAFT`). `allowed: true` only when
+   the wording screen is clean **and** Guardrails answers `action: 'NONE'`; anything else returns
+   `{ status: 'unconfirmed' | 'blocked', allowed: false, reason }` — `guardrail_not_configured`,
+   `guardrail_credentials_unavailable`, `guardrail_error`, `guardrail_intervened`, `policy_forbidden_wording`.
+   A blocked model answer is never shown: the deterministic ledger result is served instead (`fallback: 'local_engine'`).
+   Local-engine scans report `guardrail: { applied: false, status: 'not_applicable', reason: 'local_engine_deterministic' }`
+   after the same wording screen passes.
+6. **Read-aloud — Amazon Polly `Seoyeon`.** `POST /api/tts` takes the Korean question (`text`, or `dishKo` + `allergenKo`
+   → `이 된장찌개에 고추장이 들어가나요?`, with the 이/가 particle picked by batchim) and calls Polly
+   `SynthesizeSpeech` (`VoiceId: 'Seoyeon'`, `LanguageCode: 'ko-KR'`, `OutputFormat: 'mp3'`, `Engine: 'standard'`)
+   → `{ mode: 'polly', audioBase64, contentType: 'audio/mpeg', voiceId, engine }`. Without AWS credentials or on any
+   Polly failure it answers 200 `{ mode: 'fallback', reason: 'polly_not_configured' | 'polly_error', fallback: 'web-speech', text }`;
+   the client (`src/lib/voiceClient.js`) then speaks with the browser Web Speech API and, if that is missing too, falls
+   back to the question card text (`ttsTextCardFallback`). Forbidden wording is refused with 422 `guardrail_blocked`.
+7. The signed-in client inserts a `scan_events` row (tokens, cost, model) through the Data API — RLS scopes it to the
    user. (In local demo mode profile/journal use localStorage.)
-6. The UI renders candidates → staff card → alternatives; "ate safely here" inserts a `safe_places` row.
+8. The UI renders candidates → staff card → **Kitchen Answer Card** (`KitchenAnswerCard.jsx` + `src/lib/answerCard.js`)
+   → alternatives/journal. The card is always `confirmation: 'unconfirmed'` and `reusable: false`; a contradiction
+   (staff says "no" while a common recipe contains the ingredient) turns it red and adds the no-record lock. It can
+   be copied or shared as plain text (menu · question · answer · result · locks).
 
 **Failure handling built in** (Craft & execution is 25 % of the score): image too large → 413 with a plain message;
 model returns non-JSON → one repair retry (re-ask with "return only JSON") then a friendly "could not read this menu"
@@ -270,11 +330,12 @@ local Node server when it is running and falls back to `src/lib/mock.js` when it
 
 ```bash
 npm install
-npm test                 # 44 tests: prompt, local analyzer, API validation, OpenAI mock, migration/RLS checks,
-                         # plus TTS state machine, scenario presets, cost math and submission-checklist checks
+npm test                 # 98 tests: prompt, local analyzer, API validation, OpenAI mock, migration/RLS checks,
+                         # ledger v2 + decision engine, TTS state machine, scenario presets, cost math,
+                         # Guardrails fail-closed adapter, Polly Seoyeon adapter, Kitchen Answer Card
 npm run build            # Vite production build → dist/
 
-# Terminal 1 — local API server on http://127.0.0.1:8787 (serves /api/health, /api/scan)
+# Terminal 1 — local API server on http://127.0.0.1:8787 (serves /api/health, /api/scan, /api/tts)
 npm run server
 
 # Terminal 2 — Vite dev server on http://localhost:5173 (proxies /api/* to :8787)
@@ -294,6 +355,10 @@ for the Node server, or run inside `aws amplifygen3 local run` where the Bedrock
 | `AI_PROVIDER` | `auto` \| `bedrock` \| `openai` \| `local` | `auto` |
 | `BEDROCK_MODEL_ID` / `BEDROCK_REGION` | Amplify Bedrock integration (Nova 2 Lite etc.) | — |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` / `OPENAI_BASE_URL` | Optional OpenAI-compatible provider | `gpt-4o-mini` / `https://api.openai.com/v1` |
+| `BEDROCK_GUARDRAIL_ID` / `BEDROCK_GUARDRAIL_VERSION` | Amazon Bedrock Guardrails `ApplyGuardrail` (model output). Unset → fail-closed `unconfirmed` | — / `DRAFT` |
+| `POLLY_VOICE_ID` / `POLLY_ENGINE` | Amazon Polly voice for `/api/tts` (Korean) | `Seoyeon` / `standard` |
+| `POLLY_DISABLED` | `1` forces the client Web Speech fallback (no Polly call) | — |
+| `DAILY_TTS_CAP` | In-memory per-IP daily `/api/tts` cap (`0` = off) | `120` |
 | `DAILY_SCAN_CAP` | In-memory per-IP daily scan cap (`0` = off) | `40` |
 | `PORT` | Local server port (`server/serve.mjs`) | `8787` |
 | `AMPLIFY_BACKEND_URL` / `AMPLIFY_BACKEND_PUBLISHABLE_KEY` | Amplify Gen 3 client build vars (set by Amplify) | — |
@@ -311,6 +376,8 @@ Rates checked 2026-12-18 (USD, us-east-1 list):
 | (cheaper option) Nova Lite | $0.06 in / $0.24 out per 1M | valid image model; fewer reasoning errors tolerated — test both |
 | AWS Amplify Gen 3 · **Basic plan** | **$0 / month** | 5 vCPU-hours compute incl. builds, 400 GB-hours memory, 1M CDN requests, 100 GB transfer, 100 BCU-hours backend compute per backend, 2 GB-months DB storage, up to 2 environments & 2 backends |
 | S3 (optional photo history) | ~$0.023 / GB-month + requests | a 300 KB JPEG × 1,000 scans ≈ 0.3 GB ≈ $0.01/month |
+| Amazon Polly · **Standard** (Seoyeon) | **$4.00 / 1M characters** | free tier 5M chars/month listed; a 25-char question ≈ $0.0001 (₩0.14); 1,000 questions ≈ **$0.10** |
+| Amazon Bedrock Guardrails · content filters | **$0.15 / 1,000 text units** | 1 text unit ≤ 1,000 chars; one scan's output ≈ 1 unit ≈ $0.00015; word filters are free; 1,000 scans ≈ **$0.15** |
 
 **One scan** (1 menu photo + compact prompt ≈ 1,150 input tokens incl. the 230-token image; ≈ 500 output tokens):
 
@@ -350,7 +417,8 @@ sentence in the rules.
 - **Genuine Amplify Gen 3 usage:** Better Auth + Postgres RLS + Data API + a Node server route + Bedrock integration
   pinned to one model. Each piece is load-bearing, not decorative.
 - **Evidence in the repo:** `migrations/0001_init.sql` (RLS), `server/prompt.mjs` (schema-constrained prompt),
-  `server/index.mjs` (Converse + token accounting), `amplify.jsonc`.
+  `server/index.mjs` (Converse + token accounting), `server/guardrails.mjs` (Bedrock Guardrails `ApplyGuardrail`,
+  fail-closed), `server/voice.mjs` (Amazon Polly `Seoyeon` `SynthesizeSpeech` + Web Speech fallback), `amplify.jsonc`.
 - **To sharpen before submission:** keep the "What I tried first and dropped" note in the README/article (the
   single-verdict classifier) — a recorded design rejection reads as stronger originality than an add-on feature.
 
@@ -432,6 +500,7 @@ there so the Builder Center form and the article can quote them:
 | ✨ Product | `10_tts_question_card.png` | Staff Question Card with the read-aloud button (and speaking state) |
 | ✨ Product | `11_scenario_presets.png` | The three menu scenario presets on the Scan screen |
 | ✨ Product | `12_cost_footnote.png` | Result footnote with per-scan USD/KRW and the 1,000-scan monthly estimate |
+| ✨ Product | `13_kitchen_answer_card.png` | Kitchen Answer Card after a staff answer — contradiction state is red + locked (`downloads/asksauce-v3-shots/05-kitchen-answer-card.png`, copy in `docs/captures/v3/05-kitchen-answer-card.png`) |
 
 ---
 
